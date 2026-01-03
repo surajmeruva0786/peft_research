@@ -1,0 +1,205 @@
+# Cross-Domain Transfer Learning Configuration
+
+# Experiment Metadata
+experiment:
+  name: "medical_to_legal_transfer"
+  description: "Cross-domain PEFT transfer from medical to legal domain"
+  random_seed: 42
+  output_dir: "./results"
+
+# Model Configuration
+model:
+  # Options: "gpt2", "gpt2-medium", "gpt2-large", "gpt2-xl", "meta-llama/Llama-2-7b-hf"
+  base_model: "gpt2"
+  use_quantization: false
+  quantization_bits: 4  # For QLoRA (4 or 8)
+  device_map: "auto"
+  torch_dtype: "float16"  # Options: "float32", "float16", "bfloat16"
+
+# PEFT Configuration
+peft:
+  method: "lora"  # Options: "lora", "adapter", "prefix_tuning"
+  
+  # LoRA specific
+  lora:
+    r: 8
+    lora_alpha: 16
+    lora_dropout: 0.1
+    target_modules: ["c_attn"]  # For GPT-2: ["c_attn"], For LLaMA: ["q_proj", "v_proj"]
+    bias: "none"
+    task_type: "CAUSAL_LM"
+  
+  # Adapter specific
+  adapter:
+    adapter_type: "bottleneck"
+    reduction_factor: 16
+    non_linearity: "relu"
+
+# Data Configuration
+data:
+  # Medical Domain (MIMIC-IV-Note)
+  medical:
+    dataset_path: "./data/medical"
+    use_synthetic: true  # Set to false when using real MIMIC-IV data
+    max_samples: null  # null for all data, or specify number for testing
+    max_length: 512
+    train_split: 0.7
+    val_split: 0.15
+    test_split: 0.15
+  
+  # Legal Domain (LegalBench + CUAD)
+  legal:
+    legalbench_path: "./data/legal/legalbench"
+    cuad_path: "./data/legal/cuad"
+    max_samples: null
+    max_length: 512
+    train_split: 0.7
+    val_split: 0.15
+    test_split: 0.15
+  
+  # Preprocessing
+  preprocessing:
+    lowercase: false
+    remove_special_chars: false
+    min_length: 50
+    max_length: 1024
+
+# Training Configuration - Stage 1 (Medical Domain)
+training_stage1:
+  num_epochs: 3
+  batch_size: 8
+  gradient_accumulation_steps: 4
+  learning_rate: 3.0e-4
+  weight_decay: 0.01
+  warmup_steps: 500
+  max_grad_norm: 1.0
+  
+  # Optimization
+  optimizer: "adamw"
+  lr_scheduler: "cosine"
+  
+  # Mixed Precision
+  fp16: true
+  bf16: false
+  
+  # Checkpointing
+  save_steps: 500
+  save_total_limit: 3
+  evaluation_strategy: "steps"
+  eval_steps: 500
+  logging_steps: 100
+  
+  # Early Stopping
+  early_stopping_patience: 3
+  early_stopping_threshold: 0.01
+
+# Training Configuration - Stage 2 (Legal Domain Transfer)
+training_stage2:
+  num_epochs: 3
+  batch_size: 8
+  gradient_accumulation_steps: 4
+  learning_rate: 2.0e-4  # Slightly lower for transfer
+  weight_decay: 0.01
+  warmup_steps: 300
+  max_grad_norm: 1.0
+  
+  # Freeze medical adapter
+  freeze_medical_adapter: true
+  
+  # Optimization
+  optimizer: "adamw"
+  lr_scheduler: "cosine"
+  
+  # Mixed Precision
+  fp16: true
+  bf16: false
+  
+  # Checkpointing
+  save_steps: 500
+  save_total_limit: 3
+  evaluation_strategy: "steps"
+  eval_steps: 500
+  logging_steps: 100
+  
+  # Early Stopping
+  early_stopping_patience: 3
+  early_stopping_threshold: 0.01
+
+# Baseline Training Configuration
+baseline_training:
+  # Direct Legal PEFT (no transfer)
+  direct_peft:
+    num_epochs: 3
+    batch_size: 8
+    gradient_accumulation_steps: 4
+    learning_rate: 3.0e-4
+  
+  # Full Fine-tuning
+  full_finetune:
+    num_epochs: 2
+    batch_size: 4
+    gradient_accumulation_steps: 8
+    learning_rate: 5.0e-5
+
+# Evaluation Configuration
+evaluation:
+  metrics:
+    - "rouge"
+    - "bleu"
+    - "bertscore"
+    - "perplexity"
+  
+  # ROUGE settings
+  rouge:
+    use_stemmer: true
+    rouge_types: ["rouge1", "rouge2", "rougeL"]
+  
+  # BLEU settings
+  bleu:
+    max_order: 4
+  
+  # BERTScore settings
+  bertscore:
+    model_type: "microsoft/deberta-xlarge-mnli"
+    num_layers: 40
+  
+  # Statistical Testing
+  statistical_tests:
+    significance_level: 0.05
+    test_type: "paired_t_test"
+    multiple_comparison_correction: "bonferroni"
+  
+  # Generation settings for evaluation
+  generation:
+    max_new_tokens: 256
+    temperature: 0.7
+    top_p: 0.9
+    do_sample: true
+    num_return_sequences: 1
+
+# Weights & Biases Configuration
+wandb:
+  enabled: true
+  project: "cross_domain_peft_transfer"
+  entity: null  # Set to your wandb username/team
+  run_name: null  # Auto-generated if null
+  tags: ["peft", "cross-domain", "medical", "legal", "transfer-learning"]
+  notes: "Cross-domain transfer learning from medical to legal domain using PEFT"
+  
+  # Logging
+  log_model: true
+  log_gradients: false
+  log_parameters: true
+
+# Resource Monitoring
+monitoring:
+  track_gpu_memory: true
+  track_training_time: true
+  track_parameter_count: true
+  track_inference_speed: true
+
+# Reproducibility
+reproducibility:
+  set_seed: true
+  deterministic: true
+  benchmark: false
